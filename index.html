@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pace speedometer</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#12161c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pace">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main>
+  <div class="top">
+    <div class="seg" role="group" aria-label="Centre display">
+      <button id="mPace" aria-pressed="true">Pace</button>
+      <button id="mSpeed" aria-pressed="false">Km/h</button>
+    </div>
+    <div class="ibs">
+      <button class="ib" id="gps" aria-pressed="false" aria-label="Start live GPS"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+      <button class="ib" id="fs" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+      <button class="ib" id="menu" aria-label="Open settings"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    </div>
+  </div>
+
+  <svg viewBox="0 0 300 250" role="img" aria-label="Speed gauge">
+    <path class="track" id="track" pathLength="100"/>
+    <path class="fill" id="fill" pathLength="100" stroke-dasharray="0 100"/>
+    <g id="ticks"></g>
+    <line class="limtick" id="lim" visibility="hidden"/>
+    <line class="needle" id="needle"/>
+    <text class="big" id="big" x="150" y="160" font-size="62">–:––</text>
+    <text class="u" id="unit" x="150" y="188" font-size="21">min per km</text>
+    <text class="u" id="alt" x="150" y="212" font-size="19">0 km/h</text>
+    <g id="sign" class="unk">
+      <circle class="sgc" cx="264" cy="36" r="24"/>
+      <text class="sgt" id="signt" x="264" y="45">?</text>
+    </g>
+  </svg>
+
+  <p class="status" id="status" role="status"></p>
+
+  <section class="box">
+    <div class="h" id="sv">Limit unknown</div>
+    <p id="ss1">Waiting for a speed limit.</p>
+    <p id="ss2"></p>
+  </section>
+
+  <details>
+    <summary>Test controls</summary>
+    <div class="row">
+      <button id="bDemo" class="tog" aria-pressed="false">Demo drive</button>
+    </div>
+    <div class="ctl">
+      <label for="spd">Manual speed: <b id="spdv">0</b> km/h</label>
+      <input type="range" id="spd" min="0" max="200" step="1" value="0">
+    </div>
+    <div class="ctl">
+      <label for="mlim">Manual limit: <b id="mlimv">110</b> km/h</label>
+      <input type="range" id="mlim" min="20" max="130" step="10" value="110">
+    </div>
+    <pre class="dbg" id="dbg">Live GPS details appear here.</pre>
+  </details>
+</main>
+
+<div class="screen" id="settings" role="dialog" aria-modal="true" aria-labelledby="stTitle" hidden>
+  <div class="screenin">
+    <div class="sh">
+      <h1 id="stTitle">Settings</h1>
+      <button class="ib" id="stClose" aria-label="Close settings"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <h2>Units</h2>
+    <div class="seg wide" id="unitSeg" role="group" aria-label="Units">
+      <button data-unit="kmh" aria-pressed="true">km/h</button>
+      <button data-unit="mph" aria-pressed="false">mph</button>
+    </div>
+    <h2>Appearance</h2>
+    <div class="seg wide" id="modeSeg" role="group" aria-label="Appearance">
+      <button data-mode="auto" aria-pressed="true">Auto</button>
+      <button data-mode="light" aria-pressed="false">Light</button>
+      <button data-mode="dark" aria-pressed="false">Dark</button>
+    </div>
+    <h2>Accent colour</h2>
+    <div class="sws" id="sws" role="group" aria-label="Accent colour"></div>
+    <div class="pv" aria-hidden="true">
+      <div class="n">0:33</div>
+      <div class="tr"><i></i></div>
+    </div>
+    <p class="about">Speed limits come from OpenStreetMap contributors (ODbL) and may be missing, wrong or out of date. Always follow the signs on the road. Your location stays on your device, apart from the area coordinates sent to the map data service to look up nearby roads. Do not interact with the app while driving.</p>
+  </div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
