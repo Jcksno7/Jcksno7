@@ -100,6 +100,24 @@
     return p;
   }
 
+  // Estimated limits for roads with no speed tag. Only used where a country-wide default is well known.
+  function regionOf(lat, lon) {
+    if (lat <= -10 && lat >= -44.5 && lon >= 112 && lon <= 154.5) return 'AU';
+    return null;
+  }
+  var DEFAULTS = {
+    AU: { residential: [50, 'kmh', 'the default for residential streets in Australia'] }
+  };
+  function estimateLimit(way, lat, lon) {
+    var r = regionOf(lat, lon);
+    if (!r) return null;
+    var d = DEFAULTS[r][(way.tags || {}).highway];
+    if (!d) return null;
+    var p = mk(d[0], d[1]);
+    if (p) { p.est = true; p.why = d[2]; }
+    return p;
+  }
+
   function buildQuery(lat, lon, r) {
     return '[out:json][timeout:20];way(around:' + r + ',' + lat.toFixed(6) + ',' + lon.toFixed(6) + ')' +
       '["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|road|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"];out tags geom;';
@@ -121,7 +139,7 @@
   function savedSeconds(speedU, limitU, dist) { return dist * (3600 / limitU - 3600 / speedU); }
 
   var api = { KMH_PER_MPH: KMH_PER_MPH, parseMax: parseMax, angDiff: angDiff, distM: distM, bearing: bearing,
-    aheadPoint: aheadPoint, segInfo: segInfo, matchRoad: matchRoad, pickLimit: pickLimit, buildQuery: buildQuery,
+    aheadPoint: aheadPoint, segInfo: segInfo, matchRoad: matchRoad, pickLimit: pickLimit, estimateLimit: estimateLimit, regionOf: regionOf, buildQuery: buildQuery,
     isCovered: isCovered, fmtClock: fmtClock, paceStr: paceStr, savedSeconds: savedSeconds };
   root.PaceCore = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

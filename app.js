@@ -6,9 +6,10 @@
   var ENDPOINTS = [
     'https://overpass-api.de/api/interpreter',
     'https://overpass.private.coffee/api/interpreter',
-    'https://lz4.overpass-api.de/api/interpreter'
+    'https://lz4.overpass-api.de/api/interpreter',
+    'https://overpass.kumi.systems/api/interpreter'
   ];
-  var FETCH_R = 450, MARGIN = 150;
+  var FETCH_R = 600, MARGIN = 200;
   var CX = 150, CY = 150, R = 116, A0 = 135, SWEEP = 270;
 
   // ---------- preferences ----------
@@ -38,6 +39,7 @@
   var gps = { watch: null, last: null, heading: null, acc: null, lastFix: 0, wake: null, prevWayId: null, match: null, ms: null };
   var ways = new Map(), areas = [], fetching = false, backoffUntil = 0, qstatus = 'not started', qFailed = false, epIdx = 0;
   var pend = { key: null, n: 0, lim: null };
+  var lastGood = null;
   var demoTimer = null;
 
   function mkLimit(k) { return { kmh: k, native: k, unit: 'kmh' }; }
@@ -75,10 +77,10 @@
     if (src === 'demo') return 'Demo drive. Limits change along a made-up route.';
     if (!gps.lastFix) return 'Waiting for GPS. Allow location access, then start moving.';
     if (Date.now() - gps.lastFix > 8000) return 'GPS signal lost. Showing the last known values.';
-    if (limit) return 'Speed limit from OpenStreetMap.';
-    if (qFailed) return 'Could not load speed limits. Retrying.';
+    if (limit) return limit.est ? 'Estimated limit: ' + limit.why + '.' : 'Speed limit from OpenStreetMap.';
+    if (qFailed && !areas.length) return 'Speed limit data is unavailable (the map server is busy). Retrying.';
     if (fetching && !areas.length) return 'Loading speed limits…';
-    return 'No speed limit is tagged on this road.';
+    return gps.why || 'No speed limit found for this road.';
   }
   function render() {
     var u = pref.unit, sU = toU(shown), minU = u === 'mph' ? 3 : 5, moving = sU >= minU;
@@ -98,7 +100,8 @@
       var la = ang(toU(limit.kmh)), l1 = pt(la, R - 13), l2 = pt(la, R + 14);
       setLine('lim', l1[0], l1[1], l2[0], l2[1]); L.setAttribute('visibility', 'visible');
       $('signt').textContent = limShown(limit); sg.setAttribute('class', '');
-    } else { L.setAttribute('visibility', 'hidden'); $('signt').textContent = '?'; sg.setAttribute('class', 'unk'); }
+      $('sgc').setAttribute('stroke-dasharray', limit.est ? '7 5' : 'none');
+    } else { L.setAttribute('visibility', 'hidden'); $('signt').textContent = '?'; sg.setAttribute('class', 'unk'); $('sgc').setAttribute('stroke-dasharray', 'none'); }
 
     var h = $('sv'), s1 = $('ss1'), s2 = $('ss2'); h.className = 'h'; s2.textContent = '';
     var distLbl = u === 'mph' ? '10 miles' : '10 km';
@@ -139,7 +142,7 @@
 
   function stopAll() {
     if (gps.watch !== null && navigator.geolocation) navigator.geolocation.clearWatch(gps.watch);
-    gps.watch = null; gps.last = null; gps.heading = null; gps.lastFix = 0; gps.match = null; gps.prevWayId = null; pend.key = null;
+    gps.watch = null; gps.last = null; gps.heading = null; gps.lastFix = 0; gps.match = null; gps.prevWayId = null; pend.key = null; lastGood = null; gps.why = '';
     if (demoTimer) { clearInterval(demoTimer); demoTimer = null; }
     unlockScreen();
     $('gps').setAttribute('aria-pressed', 'false'); $('gps').setAttribute('aria-label', 'Start live GPS');
@@ -186,8 +189,8 @@
         .catch(function (err) {
           clearTimeout(to); tried++;
           if (tried < ENDPOINTS.length) { next(); return; }
-          fetching = false; qFailed = true; backoffUntil = Date.now() + 30000;
-          qstatus = 'failed (' + (err && err.message ? err.message : 'network') + '), retry in 30 s';
+          fetching = false; qFailed = true; backoffUntil = Date.now() + 10000;
+          qstatus = 'failed (' + (err && err.message ? err.message : 'network') + '), retry in 10 s';
         });
     })();
   }
@@ -205,7 +208,7 @@
     }
   }
   function setLimitDebounced(lim) {
-    var key = lim ? lim.kmh.toFixed(1) : 'none', cur = limit ? limit.kmh.toFixed(1) : 'none';
+    var key = lim ? lim.kmh.toFixed(1) + (lim.est ? 'e' : '') : 'none', cur = limit ? limit.kmh.toFixed(1) + (limit.est ? 'e' : '') : 'none';
     if (key === cur) { pend.key = null; return; }
     if (pend.key === key) pend.n++; else { pend.key = key; pend.n = 1; pend.lim = lim; }
     if (pend.n >= (lim ? 2 : 4)) { limit = lim; pend.key = null; }
@@ -213,13 +216,26 @@
   function doMatch() {
     var p = gps.last; if (!p) return;
     var acc = gps.acc || 20;
-    if (acc > 150) { gps.match = null; return; }
-    var maxD = Math.max(20, Math.min(60, acc * 1.5));
+    if (acc > 150) { gps.match = null; gps.why = 'GPS accuracy is too low (' + Math.round(acc) + ' m) to find the road.'; return; }
+    var maxD = Math.max(30, Math.min(70, acc * 1.5));
     var m = C.matchRoad(Array.from(ways.values()), p.lat, p.lon, gps.heading, maxD, gps.prevWayId);
     gps.match = m;
-    if (!m) { setLimitDebounced(null); return; }
+    if (!m) { gps.why = 'No mapped road within ' + Math.round(maxD) + ' m of you.'; setLimitDebounced(null); return; }
     gps.prevWayId = m.way.id;
-    setLimitDebounced(C.pickLimit(m.way, m));
+    var t = m.way.tags || {}, lim = C.pickLimit(m.way, m), road = t.name || t.ref || 'this road';
+    if (lim) {
+      lastGood = { lim: lim, name: t.name || null, ref: t.ref || null, lat: p.lat, lon: p.lon, time: Date.now() };
+      gps.why = '';
+    } else {
+      if (lastGood && Date.now() - lastGood.time < 120000 && C.distM(lastGood.lat, lastGood.lon, p.lat, p.lon) < 800 &&
+          ((t.name && t.name === lastGood.name) || (t.ref && t.ref === lastGood.ref))) {
+        lim = { kmh: lastGood.lim.kmh, native: lastGood.lim.native, unit: lastGood.lim.unit, est: true, why: 'carried over from earlier on ' + road };
+      } else {
+        lim = C.estimateLimit(m.way, p.lat, p.lon);
+      }
+      gps.why = lim ? '' : 'OpenStreetMap has no speed limit for ' + road + '.';
+    }
+    setLimitDebounced(lim);
   }
   function onFix(p) {
     var c = p.coords, t = p.timestamp || Date.now(), v = c.speed;
@@ -255,6 +271,7 @@
     L.push('GPS: ' + (gps.lastFix ? 'accuracy ' + Math.round(gps.acc) + ' m, heading ' + (gps.heading === null ? 'unknown' : Math.round(gps.heading) + '°') + ', speed ' + speed.toFixed(1) + ' km/h' : 'no fix yet'));
     L.push('Road: ' + (m ? ((t.name || t.ref || 'unnamed') + ' [' + (t.highway || '?') + '], ' + Math.round(m.d) + ' m away, matching ' + (m.fwd === null ? 'without direction' : m.fwd ? 'forward' : 'backward')) : 'none matched'));
     L.push('Tags: ' + (m ? ['maxspeed', 'maxspeed:forward', 'maxspeed:backward', 'maxspeed:type'].map(function (k) { return t[k] ? k + '=' + t[k] : ''; }).filter(Boolean).join(', ') || 'no speed limit tags' : '-'));
+    L.push('Why: ' + (gps.why || (limit ? (limit.est ? 'estimated limit' : 'tagged limit') : '-')));
     L.push('Cache: ' + ways.size + ' roads, ' + areas.length + ' areas');
     L.push('Lookup: ' + qstatus);
     $('dbg').textContent = L.join('\n');
